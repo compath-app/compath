@@ -7398,6 +7398,7 @@ function migrateScoreGrades() {
 }
 
 function drawRadarChart(canvasId, uid, testName) {
+  if (typeof Chart === "undefined") { loadChartJs().then(ok => ok ? drawRadarChart(canvasId, uid, testName) : showChartFallback(canvasId)); return }
   const ctx = document.getElementById(canvasId)
   if (!ctx) return
   if (!ctx.getContext) return
@@ -11678,6 +11679,7 @@ function stopStudyTimer() {
 }
 
 function drawStudyChart(canvasId, uid) {
+  if (typeof Chart === "undefined") { loadChartJs().then(ok => ok ? drawStudyChart(canvasId, uid) : showChartFallback(canvasId)); return }
   const ctx=document.getElementById(canvasId); if(!ctx) return
   destroyChart(canvasId)
   const raw = studyDB[uid] || []
@@ -11970,6 +11972,7 @@ function saveTestScore(uid, testName) {
 }
 
 function drawScoreChart(canvasId, uid) {
+  if (typeof Chart === "undefined") { loadChartJs().then(ok => ok ? drawScoreChart(canvasId, uid) : showChartFallback(canvasId)); return }
   const ctx=document.getElementById(canvasId); if(!ctx||!ctx.getContext) return
   destroyChart(canvasId)
   const allScores = scoreDB[uid]||[]
