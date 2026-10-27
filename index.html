@@ -10759,13 +10759,28 @@ function openTodayQuizResult() {
 /* ══════════════════════════════════════
    問題編集（講師）
 ══════════════════════════════════════ */
+// 保存先の問題リストを返す（単元がなければ作る）。決められないときは null
+function getQuizTargetList(subject, grade, unit, newUnitName) {
+  const name = unit === "__new__" ? (newUnitName || "").trim() : unit
+  if (!name) return null
+  if (!quizDB[subject]) quizDB[subject] = {}
+  // 古い形式（単元なしの配列）が残っていたら「総合」に移す
+  if (Array.isArray(quizDB[subject][grade])) quizDB[subject][grade] = { "総合": quizDB[subject][grade] }
+  if (!quizDB[subject][grade]) quizDB[subject][grade] = {}
+  if (!quizDB[subject][grade][name]) quizDB[subject][grade][name] = []
+  return quizDB[subject][grade][name]
+}
+
 function getUnitsForSubjectGrade(subj, grade) {
-  return Object.keys(quizDB[subj]?.[grade] || {"総合":[]})
+  const g = quizDB[subj]?.[grade]
+  const units = (g && !Array.isArray(g)) ? Object.keys(g) : []
+  return units.length ? units : ["総合"]
 }
 
 function updateQuizUnitSelect() {
-  const subj   = document.getElementById("qsubject")?.value
-  const grade  = document.getElementById("qgrade")?.value
+  // 問題追加画面とCSV取り込み画面の両方で使う
+  const subj   = (document.getElementById("qsubject") || document.getElementById("impSubject"))?.value
+  const grade  = (document.getElementById("qgrade") || document.getElementById("impGrade"))?.value
   const unitEl = document.getElementById("qunit")
   if (!unitEl || !subj || !grade) return
   const units = getUnitsForSubjectGrade(subj, grade)
@@ -10791,8 +10806,12 @@ function openQuizEdit() {
       <div class="card-title">${icon("edit_note")} 問題追加</div>
 
       <div class="selector-row">
-        <div><label class="form-label">科目</label><select id="qsubject">${subjectOpts}</select></div>
-        <div><label class="form-label">学年</label><select id="qgrade" onchange="updateQuizSubjectLabels()">${gradeOpts}</select></div>
+        <div><label class="form-label">科目</label><select id="qsubject" onchange="updateQuizUnitSelect()">${subjectOpts}</select></div>
+        <div><label class="form-label">学年</label><select id="qgrade" onchange="updateQuizSubjectLabels();updateQuizUnitSelect()">${gradeOpts}</select></div>
+      </div>
+      <div class="form-group"><label class="form-label">単元</label>
+        <select id="qunit" onchange="updateNewUnitArea()"></select>
+        <div id="newUnitArea" style="display:none;margin-top:8px"><input id="newUnitName" placeholder="新しい単元名（例：連立方程式）"></div>
       </div>
 
       <div class="form-group"><label class="form-label">問題形式</label>
@@ -10834,6 +10853,7 @@ function openQuizEdit() {
       <button class="btn btn-secondary" onclick="goBack()">${icon("arrow_back")} 戻る</button>
     </div></div>
   `)
+  updateQuizUnitSelect()
 }
 
 let currentQuizType = "choice"
@@ -10942,8 +10962,9 @@ function saveQuiz() {
     entry = { type:"text", q, a:ans, hint }
   }
 
-  if (!quizDB[subject][grade]) quizDB[subject][grade]=[]
-  quizDB[subject][grade].push(entry)
+  const list = getQuizTargetList(subject, grade, document.getElementById("qunit").value, document.getElementById("newUnitName").value)
+  if (!list) { toast("新しい単元名を入力してください","danger"); return }
+  list.push(entry)
   toast("問題を保存しました","success")
   home()
 }
@@ -10965,8 +10986,12 @@ function openQuizImport() {
         日本の首都は？,東京,大阪,京都,名古屋,0,日本の首都は東京
       </div>
       <div class="selector-row">
-        <div><label class="form-label">科目</label><select id="impSubject">${subjectOpts}</select></div>
-        <div><label class="form-label">学年</label><select id="impGrade">${gradeOpts}</select></div>
+        <div><label class="form-label">科目</label><select id="impSubject" onchange="updateQuizUnitSelect()">${subjectOpts}</select></div>
+        <div><label class="form-label">学年</label><select id="impGrade" onchange="updateQuizUnitSelect()">${gradeOpts}</select></div>
+      </div>
+      <div class="form-group"><label class="form-label">単元</label>
+        <select id="qunit" onchange="updateNewUnitArea()"></select>
+        <div id="newUnitArea" style="display:none;margin-top:8px"><input id="newUnitName" placeholder="新しい単元名（例：連立方程式）"></div>
       </div>
       <div class="form-group"><label class="form-label">CSVファイルを選択</label>
         <input type="file" id="quizCsvFile" accept=".csv,.txt" style="padding:8px;font-size:13px">
@@ -10985,6 +11010,29 @@ function openQuizImport() {
     reader.onload = ev => { document.getElementById("quizCsvText").value = ev.target.result }
     reader.readAsText(file, "UTF-8")
   })
+  updateQuizUnitSelect()
+}
+
+// CSVを1行ずつの配列に分ける。"..." で囲めば、中にカンマや改行があってもよい
+function parseCsvRows(text) {
+  const rows = []
+  let row = [], cur = "", inQ = false
+  text = String(text).replace(/^\uFEFF/, "")
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inQ) {
+      if (ch === '"') { if (text[i+1] === '"') { cur += '"'; i++ } else inQ = false }
+      else cur += ch
+    } else if (ch === '"') inQ = true
+    else if (ch === ",") { row.push(cur); cur = "" }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i+1] === "\n") i++
+      row.push(cur); cur = ""
+      rows.push(row); row = []
+    } else cur += ch
+  }
+  if (cur !== "" || row.length) { row.push(cur); rows.push(row) }
+  return rows.filter(r => r.some(c => c.trim() !== ""))
 }
 
 function importQuizCSV() {
@@ -10993,18 +11041,19 @@ function importQuizCSV() {
   const csv     = document.getElementById("quizCsvText").value.trim()
   if (!csv) { toast("CSVデータを入力してください","danger"); return }
 
-  const lines = csv.split("\n").filter(l=>l.trim())
+  const list = getQuizTargetList(subject, grade, document.getElementById("qunit").value, document.getElementById("newUnitName").value)
+  if (!list) { toast("新しい単元名を入力してください","danger"); return }
   let added=0, errors=0
-  if (!quizDB[subject][grade]) quizDB[subject][grade]=[]
 
-  lines.forEach((line,i) => {
-    const cols = line.split(",").map(c=>c.trim())
+  parseCsvRows(csv).forEach((cols) => {
+    cols = cols.map(c=>c.trim())
     if (cols.length < 6) { errors++; return }
     const [q, c1, c2, c3, c4, aStr, ...hintParts] = cols
     const a = parseInt(aStr)
     if (!q || !c1||!c2||!c3||!c4 || isNaN(a) || a<0||a>3) { errors++; return }
     const hint = hintParts.join(",")
-    quizDB[subject][grade].push({type:"choice", q, c:[c1,c2,c3,c4], a, hint})
+    if (new Set([c1,c2,c3,c4]).size < 4) { errors++; return }
+    list.push({type:"choice", q, c:[c1,c2,c3,c4], a, hint})
     added++
   })
 
