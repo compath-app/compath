@@ -2,11 +2,11 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>compath</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 // アイコン用のフォントが読めなかったときは、アイコン文字が生のまま出てしまうので隠す
 window.addEventListener("load", function () {
@@ -2985,7 +2985,7 @@ function renderHeader(show=true) {
     <div class="app-header">
       <span class="material-icons-round" style="font-size:22px;opacity:.85">school</span>
       <div class="logo">compath</div>
-      <button onclick="login()" style="background:rgba(255,255,255,0.15);border:none;border-radius:8px;padding:5px 10px;cursor:pointer;color:white;display:flex;align-items:center;gap:4px;font-size:12px;font-family:'Noto Sans JP',sans-serif;font-weight:600"><span class="material-icons-round" style="font-size:16px">logout</span>退出</button>
+      <button onclick="logout()" style="background:rgba(255,255,255,0.15);border:none;border-radius:8px;padding:5px 10px;cursor:pointer;color:white;display:flex;align-items:center;gap:4px;font-size:12px;font-family:'Noto Sans JP',sans-serif;font-weight:600"><span class="material-icons-round" style="font-size:16px">logout</span>退出</button>
       ${role==="student" ? ('<div class="user-badge">'+escHtml(users[currentUser]?.campus||"")+" "+escHtml(users[currentUser]?.grade||"")+" "+escHtml(users[currentUser]?.name||"")+'</div>') : role==="parent" ? ('<div class="user-badge">'+escHtml(users[getChildId()]?.campus||"")+" "+escHtml(users[getChildId()]?.grade||"")+" "+escHtml(users[getChildId()]?.name||"")+" 保護者"+'</div>') : ('<div class="user-badge">'+escHtml(users[currentUser]?.name||"")+'</div>')}
     </div>
     ${tabBar}
@@ -8327,7 +8327,7 @@ function openReportInput(sid, month) {
     return r.date && r.date.startsWith(month.replace("-","/").slice(0,7))
   })
   const absentItems = absences.length
-    ? absences.map(r=>`<div style="font-size:13px;color:var(--text-sub)">${r.date} ：${r.type==="absent"?"欠席":r.type==="late"?"遅刻":"早退"}${r.note?` (${r.note})`:""}</div>`).join("")
+    ? absences.map(r=>`<div style="font-size:13px;color:var(--text-sub)">${r.date} ：${r.type==="absent"?"欠席":r.type==="late"?"遅刻":"早退"}${r.note?` (${escHtml(r.note)})`:""}</div>`).join("")
     : `<div style="font-size:13px;color:var(--text-sub)">なし</div>`
 
   render(`
@@ -8705,6 +8705,18 @@ function login() {
   ;["uid","pw"].forEach(id => document.getElementById(id).addEventListener("keydown", e => { if(e.key==="Enter") checkLogin() }))
 }
 
+function logout() {
+  // 前の人の情報を残さない（タイマー・選択中の子・画面履歴・復習セッション）
+  if (_timerInterval) { clearInterval(_timerInterval); _timerInterval = null }
+  clearInterval(window._inlineTimerTick)
+  _timerSeconds = 0; _timerSubject = ""; _timerStartTime = null
+  currentUser = ""; role = ""; activeChildId = ""
+  window._reviewSession = null
+  _navStack = []; _navCurrent = null; _lastHomeMenu = null
+  Object.keys(chartInstances).forEach(k => { try { chartInstances[k].destroy() } catch (e) {} delete chartInstances[k] })
+  login()
+}
+
 function checkLogin() {
   const id = document.getElementById("uid").value.trim()
   const pw = document.getElementById("pw").value
@@ -8728,12 +8740,22 @@ function checkLogin() {
 /* ══════════════════════════════════════
    Home
 ══════════════════════════════════════ */
+// 偏りのないシャッフル（元の配列は変えない）
+function shuffled(arr) {
+  const a = arr.slice()
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
 function renderReviewBanner() {
   const reviewQs = getTodayReviewQuestions(currentUser)
   if (!reviewQs.length) return ""
   const picks = reviewQs.length <= 3 ? reviewQs
-    : reviewQs.length <= 10 ? reviewQs.sort(()=>Math.random()-0.5).slice(0,3)
-    : reviewQs.sort(()=>Math.random()-0.5).slice(0,5)
+    : reviewQs.length <= 10 ? shuffled(reviewQs).slice(0,3)
+    : shuffled(reviewQs).slice(0,5)
 
   // バナーをクリックしたらその問題を解く
   const rows = picks.map(w =>
@@ -8749,8 +8771,8 @@ function startReviewSession() {
   const reviewQs = getTodayReviewQuestions(currentUser)
   if (!reviewQs.length) { toast("今日の復習問題はありません","success"); return }
   const picks = reviewQs.length <= 3 ? reviewQs
-    : reviewQs.length <= 10 ? [...reviewQs].sort(()=>Math.random()-0.5).slice(0,3)
-    : [...reviewQs].sort(()=>Math.random()-0.5).slice(0,5)
+    : reviewQs.length <= 10 ? shuffled(reviewQs).slice(0,3)
+    : shuffled(reviewQs).slice(0,5)
 
   // セッション開始
   window._reviewSession = {questions: picks, idx: 0}
@@ -9072,7 +9094,7 @@ function home(scrollTo) {
           + mi("lock","パスワード変更","openChangePassword()")
           + mi("event","テスト日程","openTestScheduleView()")
           + miWide("menu_book","各種マニュアル","openManual()")
-          + mi("language","塾HP","window.open('https://anthropic.com','_blank')")
+          + mi("language","塾HP","window.open('https://kaitaku-juku.com/','_blank')")
   } else if (role==="parent") {
     const cid=getChildId(), u=unreadForChild(cid)
     const surveyUnread = surveysDB.filter(s=>!s.responses[currentUser]).length
@@ -9119,7 +9141,7 @@ function home(scrollTo) {
           + mi("lock","パスワード変更","openChangePassword()")
           + mi("event","テスト日程","openTestScheduleView()")
           + miWide("menu_book","各種マニュアル","openManual()")
-          + mi("language","塾HP","window.open('https://anthropic.com','_blank')")
+          + mi("language","塾HP","window.open('https://kaitaku-juku.com/','_blank')")
   } else if (role==="teacher") {
     const u=teacherUnreadTotal()
     // 先1週間以内の面談バナー
@@ -9199,7 +9221,7 @@ function home(scrollTo) {
           + mi("school","管轄学校登録","openSchoolManager()")
           + mi("event","テスト日程","openTestScheduleManager()")
           + miWide("menu_book","各種マニュアル","openManual()")
-          + mi("language","塾HP","window.open('https://anthropic.com','_blank')")
+          + mi("language","塾HP","window.open('https://kaitaku-juku.com/','_blank')")
   }
 
   const sub = role==="parent"
@@ -9882,7 +9904,7 @@ function updateAttendanceList() {
       <div class="student-list-item" onclick="openStudentAbsenceDetail('${s.id}','${campus}','${grade}')">
         <div class="student-avatar">${s.name.slice(0,1)}</div>
         <div class="student-info">
-          <div class="student-name">${s.name}</div>
+          <div class="student-name">${escHtml(s.name)}</div>
           <div class="student-sub">出席 ${attendCount(s.id)} 回</div>
         </div>
         ${badge}
