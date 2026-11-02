@@ -7401,6 +7401,7 @@ function drawRadarChart(canvasId, uid, testName) {
   const ctx = document.getElementById(canvasId)
   if (!ctx) return
   if (!ctx.getContext) return
+  if (typeof Chart === "undefined") { showChartFallback(canvasId); return }
   destroyChart(canvasId)
   const scores = scoreDB[uid] || []
   const ordered = orderedScores(uid)
@@ -8732,8 +8733,8 @@ function renderReviewBanner() {
   const reviewQs = getTodayReviewQuestions(currentUser)
   if (!reviewQs.length) return ""
   const picks = reviewQs.length <= 3 ? reviewQs
-    : reviewQs.length <= 10 ? reviewQs.sort(()=>Math.random()-0.5).slice(0,3)
-    : reviewQs.sort(()=>Math.random()-0.5).slice(0,5)
+    : reviewQs.length <= 10 ? [...reviewQs].sort(()=>Math.random()-0.5).slice(0,3)
+    : [...reviewQs].sort(()=>Math.random()-0.5).slice(0,5)
 
   // バナーをクリックしたらその問題を解く
   const rows = picks.map(w =>
@@ -11679,6 +11680,7 @@ function stopStudyTimer() {
 
 function drawStudyChart(canvasId, uid) {
   const ctx=document.getElementById(canvasId); if(!ctx) return
+  if (typeof Chart === "undefined") { showChartFallback(canvasId); return }
   destroyChart(canvasId)
   const raw = studyDB[uid] || []
   if (!raw.length) {
@@ -11971,6 +11973,7 @@ function saveTestScore(uid, testName) {
 
 function drawScoreChart(canvasId, uid) {
   const ctx=document.getElementById(canvasId); if(!ctx||!ctx.getContext) return
+  if (typeof Chart === "undefined") { showChartFallback(canvasId); return }
   destroyChart(canvasId)
   const allScores = scoreDB[uid]||[]
   const ordered = orderedScores(uid)
