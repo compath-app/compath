@@ -72,7 +72,13 @@ body { font-family: 'Noto Sans JP', sans-serif; background: var(--bg); color: va
   box-shadow: 0 2px 12px rgba(23,84,163,0.35);
 }
 .app-header .logo { font-size: 19px; font-weight: 700; flex: 1; }
-.user-badge { background: rgba(255,255,255,0.18); padding: 4px 10px; border-radius: 20px; font-size: 12px; white-space: nowrap; color: var(--main-text); }
+.app-header button { flex-shrink: 0; white-space: nowrap; }
+.user-badge { background: rgba(255,255,255,0.18); padding: 4px 10px; border-radius: 20px; font-size: 12px; white-space: nowrap; color: var(--main-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) {
+  .app-header { gap: 7px; padding-left: calc(12px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
+  .app-header .logo { font-size: 17px; }
+  .user-badge { font-size: 11px; padding: 4px 8px; }
+}
 
 /* ── Child tabs (parent) ── */
 .child-tab-bar { background: var(--main-dark); display: flex; overflow-x: auto; scrollbar-width: none; position: sticky; top: calc(50px + env(safe-area-inset-top)); z-index: 99; }
@@ -90,6 +96,12 @@ body { font-family: 'Noto Sans JP', sans-serif; background: var(--bg); color: va
 
 /* ── 成績グラフ（縦を広くとって、点数の動きを見やすくする） ── */
 .chart-tall { position: relative; height: 380px; margin-bottom: 14px; }
+
+/* ── ログイン画面の見本ボタン ── */
+.demo-enter { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+.demo-enter button { background: var(--main-light); color: var(--main); border: 2px solid var(--main); border-radius: 12px; padding: 12px 2px 10px; font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer; white-space: nowrap; }
+.demo-enter .material-icons-round { display: block; font-size: 26px; margin-bottom: 4px; }
+.demo-or { text-align: center; font-size: 11px; color: var(--text-sub); margin: 18px 0 12px; }
 
 /* ── 見本データの表示 ── */
 .demo-note { background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; text-align: center; padding: 5px 12px; line-height: 1.5; }
@@ -3780,10 +3792,10 @@ function getTourSteps() {
       pos: "auto"
     },
     {
-      selector: '[onclick="openStudyTimer()"]',
+      selector: '[onclick="openStudyHub()"]',
       title: "学習時間計測",
       icon: "timer",
-      body: "勉強を始めるときにタップしてタイマーをスタート。別の画面を開いてもカウントは続きます。",
+      body: "勉強を始めるときは、ここから「計測する」をタップしてタイマーをスタート。別の画面を開いてもカウントは続きます。",
       pos: "auto"
     },
     {
@@ -8706,6 +8718,12 @@ function login() {
         <p>ログインしてください</p>
         <div class="demo-note" style="border-radius:8px;margin-top:10px">見本データです（名前・成績はすべて架空）</div>
       </div>
+      <div class="demo-enter">
+        <button type="button" onclick="demoLogin('1001')">${icon("school")}生徒で見る</button>
+        <button type="button" onclick="demoLogin('p1001')">${icon("family_restroom")}保護者で見る</button>
+        <button type="button" onclick="demoLogin('teacher')">${icon("badge")}講師で見る</button>
+      </div>
+      <div class="demo-or">または IDとパスワードでログイン</div>
       <div class="form-group"><label class="form-label">ID</label><input id="uid" placeholder="IDを入力" autocomplete="username"></div>
       <div class="form-group"><label class="form-label">パスワード</label><div class="pw-wrap"><input id="pw" type="password" placeholder="パスワードを入力" autocomplete="current-password"><button type="button" class="pw-toggle" onclick="togglePw('pw',this)" tabindex="-1"><span class="material-icons-round">visibility_off</span></button></div></div>
       <button class="btn btn-primary" style="margin-top:18px" onclick="checkLogin()">${icon("login")} ログイン</button>
@@ -8717,19 +8735,32 @@ function login() {
   ;["uid","pw"].forEach(id => document.getElementById(id).addEventListener("keydown", e => { if(e.key==="Enter") checkLogin() }))
 }
 
+// ログインが通ったあとの共通の処理
+function enterApp(id) {
+  currentUser=id; role=users[id].role
+  if (role==="parent") activeChildId = users[id].childIds[0]
+  initPush()
+  renderHeader(true); home()
+  // 初回ログイン時のみツアー自動起動（セッション内で1回のみ）
+  if (!window._tourShownForUser) {
+    window._tourShownForUser = id
+    setTimeout(() => startTour(0), 900)
+  }
+}
+
+// 見本用：パスワードを打たずに入る（単純なパスワードを打つと、ブラウザが流出の警告を出すため）
+// 本物の生徒情報を入れるときは、この関数とログイン画面のボタンを必ず消すこと
+function demoLogin(id) {
+  // 自動入力されたパスワードが残っていると警告が出るので、空にしてから進む
+  ;["uid","pw"].forEach(x => { const el = document.getElementById(x); if (el) el.value = "" })
+  enterApp(id)
+}
+
 function checkLogin() {
   const id = document.getElementById("uid").value.trim()
   const pw = document.getElementById("pw").value
   if (users[id] && users[id].pw===pw) {
-    currentUser=id; role=users[id].role
-    if (role==="parent") activeChildId = users[id].childIds[0]
-    initPush()
-    renderHeader(true); home()
-    // 初回ログイン時のみツアー自動起動（セッション内で1回のみ）
-    if (!window._tourShownForUser) {
-      window._tourShownForUser = id
-      setTimeout(() => startTour(0), 900)
-    }
+    enterApp(id)
   } else {
     toast("IDまたはパスワードが正しくありません","danger")
     const pwEl = document.getElementById("pw")
