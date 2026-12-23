@@ -205,19 +205,6 @@ textarea { resize: vertical; min-height: 72px; }
   transition: all 0.15s;
 }
 .sort-btn.active { background: var(--main); color: white; border-color: var(--main); }
-/* ヘルプボタン */
-.help-fab {
-  position: fixed; bottom: calc(72px + env(safe-area-inset-bottom)); right: calc(16px + env(safe-area-inset-right)); z-index: 800;
-  width: 44px; height: 44px; border-radius: 50%;
-  background: var(--main); color: white; border: none;
-  box-shadow: 0 4px 12px rgba(23,84,163,0.35);
-  font-size: 20px; cursor: pointer; display: flex;
-  align-items: center; justify-content: center;
-  font-family: 'Noto Sans JP', sans-serif;
-  transition: opacity 0.15s;
-}
-.help-fab:hover { opacity: 0.85; }
-.help-fab .material-icons-round { font-size: 22px; }
 .choice-item.selected-choice { border-color: var(--main); background: var(--main-light); }
 .choice-item.correct {
   border-color: var(--success); background: #ecfdf5;
@@ -523,7 +510,7 @@ canvas { margin-top: 14px; }
   .teacher-comment-box:hover { transform: none !important; box-shadow: none !important; }
   .rank-comment-btn:hover { border-color: var(--border) !important; color: var(--text-sub) !important; background: white !important; }
   .home-btn-fixed button:hover { background: var(--main-light) !important; color: var(--main) !important; }
-  .help-btn:hover, .help-fab:hover { opacity: 1 !important; }
+  .help-btn:hover { opacity: 1 !important; }
   .tour-btn-next:hover { opacity: 1 !important; }
 }
 
@@ -2574,35 +2561,24 @@ function togglePw(inputId, btn) {
 // 現在の画面のヘルプIDを記録
 let _currentHelpId = null
 
+// 「？」ボタンは右上の1つだけにする（右下のボタンは一覧の文字に重なっていたためやめた）
+// setScreenHelp が呼ばれていない画面では、ここで渡されたIDを使う
 function showHelpFab(manualId) {
   _helpSetThisRender = true
-  // IDが無い（そのロール向けのマニュアルがない）ときはボタンを出さない
-  if (!manualId) {
-    const old = document.getElementById("helpFab")
-    if (old) old.style.display = "none"
-    _currentHelpId = ""
-    return
-  }
-  _currentHelpId = manualId
-  let fab = document.getElementById("helpFab")
-  if (!fab) {
-    fab = document.createElement("button")
-    fab.id = "helpFab"
-    fab.className = "help-fab"
-    fab.title = "使い方を見る"
-    fab.innerHTML = '<span class="material-icons-round">help_outline</span>'
-    fab.onclick = () => {
-      if (_currentHelpId) openManualDetail(_currentHelpId, null)
-    }
-    document.body.appendChild(fab)
-  }
-  fab.style.display = "flex"
+  _currentHelpId = manualId || ""
+  if (_screenHelpSetThisRender) return
+  _currentScreenId = helpIdsForRole(manualId)
+  updateHelpBtn(_currentScreenId)
+}
+
+// 今の役割の説明書にあるIDだけを返す（ないIDのままだと、押しても何も出ない「？」が残る）
+function helpIdsForRole(id) {
+  const items = MANUALS[role === "teacher" ? "teacher" : role === "parent" ? "parent" : "student"] || []
+  const ids = [].concat(id || []).filter(x => items.some(m => m.id === x))
+  return ids.length ? (ids.length === 1 ? ids[0] : ids) : null
 }
 
 function hideHelpFab() {
-  // helpFab（動的）と helpBtn（固定）を両方非表示
-  const fab = document.getElementById("helpFab")
-  if (fab) fab.style.display = "none"
   const btn = document.getElementById("helpBtn")
   if (btn) btn.classList.remove("visible")
   const panel = document.getElementById("inlineHelpPanel")
@@ -2635,6 +2611,23 @@ document.addEventListener("click", function(e){
   if (_navStack.length > 25) _navStack.shift()
   _navCurrent = code
 }, true)
+
+// 画面の下の「戻る」。通ってきた順に戻り、履歴がない画面では、その画面に決まった戻り先を使う
+function barBack() {
+  const btns = Array.from(document.querySelectorAll("#app button"))
+    .filter(x => /^arrow_back\s*.*戻る$/.test(x.textContent.trim()))
+  const b = btns.find(x => x.dataset.inbar === "1") || btns[0]
+  const code = b ? (b.getAttribute("onclick") || "").trim() : ""
+  if (!b || code === "goBack()") { goBack(); return }
+  if (/^open/.test(code)) {
+    const i = _navStack.lastIndexOf(code)
+    if (i < 0 && _navStack.length) { goBack(); return }
+    // 戻り先より後の履歴を消す（行ったり来たりを繰り返さないように）
+    if (i >= 0) _navStack = _navStack.slice(0, i)
+    _navCurrent = code
+  }
+  b.onclick()
+}
 
 function goBack() {
   const prev = _navStack.pop()
@@ -2705,14 +2698,14 @@ function render(html) {
   // 前の画面のヘルプが残らないようにする
   // （画面ごとに setScreenHelp / showHelpFab を呼ぶ設計なので、呼ばれていなければ消す）
   if (!_helpSetThisRender) {
-    const _fab = document.getElementById("helpFab")
-    if (_fab) _fab.style.display = "none"
     _currentHelpId = ""
     _currentScreenId = null
+    updateHelpBtn("")
     const _panel = document.getElementById("inlineHelpPanel")
     if (_panel) _panel.remove()
   }
   _helpSetThisRender = false
+  _screenHelpSetThisRender = false
 
   document.getElementById("app").innerHTML = html
   // 画面切り替え時に必ず最上部へスクロール
@@ -2726,11 +2719,16 @@ function render(html) {
       bar = document.createElement("div")
       bar.id = "homeFixedBar"
       bar.className = "home-btn-fixed"
-      bar.innerHTML = `<button class="nav-back" onclick="goBack()"><span class="material-icons-round">arrow_back</span>戻る</button>`
+      bar.innerHTML = `<button class="nav-back" onclick="barBack()"><span class="material-icons-round">arrow_back</span>戻る</button>`
         + `<button onclick="home()"><span class="material-icons-round">home</span>ホーム</button>`
       document.body.appendChild(bar)
     }
     bar.style.display = ""
+    // 画面の中の「戻る」は、下の「戻る」と重なるので隠す（下のボタンが同じ動きをする）
+    document.querySelectorAll("#app button").forEach(b => {
+      const t = b.textContent.replace("arrow_back", "").trim()
+      if (t === "戻る" || t === "単元選択に戻る") { b.style.display = "none"; b.dataset.inbar = "1" }
+    })
     // コンテナ下部にパディングを追加してボタンに隠れないよう
     document.querySelectorAll(".container").forEach(el => el.style.paddingBottom = "70px")
   }
@@ -2945,10 +2943,10 @@ function absenceRecords(sid) {
   return (attendanceDB[sid] || []).filter(r => (r.type==="absent"||r.type==="late"||r.type==="early"))
 }
 
-// 皆勤判定：欠席系ゼロ かつ 出席記録が1件以上
+// 皆勤判定：欠席・遅刻・早退がゼロ かつ 通常授業の出席が1件以上
+// （自習室やオンラインの記録があっても皆勤のまま。以前はそれだけで外れていた）
 function isKankin(sid) {
-  const records = attendanceDB[sid] || []
-  return records.length > 0 && records.every(r => r.type === "attend")
+  return attendCount(sid) > 0 && absenceRecords(sid).length === 0
 }
 
 // 出席回数
@@ -3905,14 +3903,14 @@ function getTourSteps() {
     },
     {
       selector: '[onclick="openAttendanceManager()"]',
-      title: "生徒出席管理",
+      title: "出席管理",
       icon: "manage_accounts",
       body: "校舎・学年で生徒を絞り込んで出席を手動記録できます。出席登録時も保護者に自動通知が送られます。",
       pos: "auto"
     },
     {
       selector: '[onclick="openAbsenceManager()"]',
-      title: "欠席連絡受信",
+      title: "欠席連絡",
       icon: "event_busy",
       body: "保護者から届いた欠席・遅刻連絡が一覧表示されます。未読は赤丸で表示されます。",
       pos: "auto"
@@ -3926,7 +3924,7 @@ function getTourSteps() {
     },
     {
       selector: '[onclick="openQRDisplay()"]',
-      title: "出席QR表示",
+      title: "出席QR",
       icon: "qr_code",
       body: "授業開始時にこのQRコードを生徒に提示します。生徒がスキャンすると出席が自動記録され、保護者にも通知が届きます。",
       pos: "auto"
@@ -3940,7 +3938,7 @@ function getTourSteps() {
     },
     {
       selector: '[onclick="openMonthlyReportList()"]',
-      title: "月次レポート送信",
+      title: "月次レポート",
       icon: "summarize",
       body: "生徒を選ぶと出席・学習・クイズ・テストが自動集計されます。コメントを追加して保存すると保護者・生徒に即反映されます。",
       pos: "auto"
@@ -4018,7 +4016,7 @@ const ITEM_TOURS = {
     screenFn: () => openRanking(),
     steps: [
       { sel: ".card-title",        body: "学習時間ランキングの画面です。今月の学習時間が多い順に表示されます。" },
-      { sel: ".child-tab, .tab-btn", body: "「校舎内」タブで同じ校舎の生徒と比較、「全校舎」タブで塾全体のランキングが見られます。" },
+      { sel: "#rankCampus", body: "自分の校舎を選ぶと同じ校舎の生徒と比較、「全校舎」を選ぶと塾全体のランキングが見られます。" },
       { sel: ".rank-item",         body: "自分の順位はハイライトされます。講師からのコメントがある場合はここに表示されます。" },
     ]
   },
@@ -4056,15 +4054,15 @@ const ITEM_TOURS = {
     screenFn: () => openWrongAnswers(),
     steps: [
       { sel: ".card-title",                    body: "間違えた問題の復習画面です。過去に間違えた問題が一覧表示されます。" },
-      { sel: ".student-list-item, .btn.btn-primary", body: "問題をタップすると再挑戦できます。正解すると復習リストから外れます。定期的に復習して定着させましょう。" },
+      { sel: ".student-list-item, .btn.btn-primary", body: "問題をタップすると再挑戦できます。3回正解すると、ホームの復習問題から外れます。定期的に復習して定着させましょう。" },
     ]
   },
   s_goal: {
-    screenFn: () => openStudyTimer(),
+    screenFn: () => openStudyGoalSetting(),
     steps: [
-      { sel: ".card-title",    body: "学習時間計測画面から週間目標を設定できます。下にスクロールすると目標設定欄があります。" },
+      { sel: ".card-title",    body: "週間目標を設定する画面です。ホームの「今週の学習目標」から開けます。" },
       { sel: "#goalHour",      body: "1週間の目標時間と分を選択します。例：5時間0分 など。" },
-      { sel: ".btn.btn-primary", body: "「目標を設定」で保存されます。ホーム画面に今週の達成状況がバナーで表示されます。" },
+      { sel: ".btn.btn-primary", body: "「設定する」で保存されます。ホーム画面に今週の達成状況がバナーで表示されます。" },
     ]
   },
   s_password: {
@@ -4160,7 +4158,7 @@ const ITEM_TOURS = {
     steps: [
       { sel: ".card-title",    body: "ご意見・ご要望の送信画面です。塾への意見や改善要望を送れます。" },
       { sel: "#fbCampus",      body: "関連する校舎を選択します。" },
-      { sel: "#fbText",        body: "内容を入力します。匿名でも送れます。講師から返信が届く場合があります。" },
+      { sel: "#fbText",        body: "内容を入力します。講師から返信が届く場合があります。" },
       { sel: ".btn.btn-primary", body: "「送信する」で講師に届きます。" },
     ]
   },
@@ -4169,14 +4167,14 @@ const ITEM_TOURS = {
   t_attend_qr: {
     screenFn: () => openQRDisplay(),
     steps: [
-      { sel: ".card-title", body: "出席QR表示の画面です。授業開始時にこのQRコードを生徒に提示します。" },
+      { sel: ".card-title", body: "出席QRの画面です。授業開始時にこのQRコードを生徒に提示します。" },
       { sel: ".card",       body: "表示されたQRコードをプロジェクターや画面で生徒に見せます。生徒がスマートフォンでスキャンするとGPS照合後に自動で出席が記録され、保護者にも通知が届きます。" },
     ]
   },
   t_attend_manual: {
     screenFn: () => openAttendanceManager(),
     steps: [
-      { sel: ".card-title",         body: "生徒出席管理の画面です。QR以外の方法で出席を記録・修正できます。" },
+      { sel: ".card-title",         body: "出席管理の画面です。QR以外の方法で出席を記録・修正できます。" },
       { sel: "select",              body: "校舎と学年を選んで対象の生徒を絞り込みます。" },
       { sel: ".student-list-item",  body: "生徒を選んで出席・欠席・遅刻・早退を記録します。手動登録でも保護者に自動通知が送られます。" },
     ]
@@ -4191,7 +4189,7 @@ const ITEM_TOURS = {
   t_score_import: {
     screenFn: () => openScoreImport(),
     steps: [
-      { sel: ".card-title",                        body: "成績インポートの画面です。CSVまたはExcelでテスト成績を一括登録できます。" },
+      { sel: ".card-title",                        body: "成績取り込みの画面です。CSVまたはExcelでテスト成績を一括登録できます。" },
       { sel: "input[type=file], .btn.btn-primary", body: "「ファイルを選択」でCSV/Excelを選びます。フォーマットは「生徒ID, テスト名, 英語, 数学, 理科, 社会, 国語」の順です。" },
       { sel: ".card",                              body: "読み込み後にプレビューが表示されます。内容を確認してから「登録」を押してください。" },
     ]
@@ -4298,7 +4296,7 @@ const ITEM_TOURS = {
     steps: [
       { sel: ".card-title",        body: "面談管理の画面です。保護者からの面談リクエストが一覧表示されます。" },
       { sel: ".student-list-item", body: "リクエストをタップして詳細を確認します。希望日時を選んで「確定」を押すと保護者に通知されます。" },
-      { sel: ".btn.btn-secondary", body: "「リマインド送信」で面談前日に保護者へ確認メッセージを送れます。1週間以内の面談はホームのバナーにも表示されます。" },
+      { sel: ".card-title",        body: "1週間以内の面談は、ホームのいちばん上にも表示されます。" },
     ]
   },
   t_message: {
@@ -4312,7 +4310,7 @@ const ITEM_TOURS = {
   t_notice: {
     screenFn: () => openNotices(),
     steps: [
-      { sel: ".card-title",    body: "お知らせ管理画面です。配信済みのお知らせ一覧が表示されます。" },
+      { sel: ".card-title",    body: "お知らせの画面です。配信済みのお知らせ一覧が表示されます。" },
       { sel: ".notice-item",   body: "お知らせをタップすると詳細と「既読確認（○人）」ボタンが表示されます。誰がまだ読んでいないかを名前で確認できます。" },
       { sel: ".btn.btn-primary", body: "「新しいお知らせを作成」で全校舎または特定校舎向けに配信できます。「緊急」に設定すると赤いタグで目立つ表示になります。" },
     ]
@@ -4320,9 +4318,9 @@ const ITEM_TOURS = {
   t_survey: {
     screenFn: () => openSurveyList(),
     steps: [
-      { sel: ".card-title",              body: "アンケート管理の画面です。保護者・生徒向けアンケートを作成・管理できます。" },
+      { sel: ".card-title",              body: "アンケートの画面です。保護者・生徒向けアンケートを作成・管理できます。" },
       { sel: ".btn.btn-primary",         body: "「新しいアンケートを作成」でタイトルと選択肢（2〜5択）を設定して配信できます。" },
-      { sel: ".student-list-item, .card", body: "作成したアンケートの回答状況（○人/○人が回答）が確認できます。" },
+      { sel: ".student-list-item, .card", body: "作成したアンケートの回答数が確認できます。" },
     ]
   },
   t_account: {
@@ -4346,7 +4344,7 @@ const ITEM_TOURS = {
     screenFn: () => openRanking(true),
     steps: [
       { sel: ".card-title",                      body: "学習時間ランキングの画面です。今月の学習時間が多い順に生徒が表示されます。" },
-      { sel: ".child-tab, .tab-btn",             body: "「校舎内」「全校舎」タブで絞り込みできます。" },
+      { sel: "#rankCampus",                      body: "校舎を選んで絞り込みできます。「全校舎」も選べます。" },
       { sel: ".teacher-comment-box, .rank-item", body: "各生徒の右側にあるコメント欄に一言メッセージを入力できます。「保存」を押すと生徒のランキング画面にそのコメントが表示されます。頑張っている生徒を褒めることでモチベーション向上に繋がります。" },
     ]
   },
@@ -4614,7 +4612,7 @@ const MANUALS = {
         "「他の学年の問題を解く」で自分の学年以外の問題にも挑戦できます（受験対策に便利）。",
         "選択肢をタップすると選択状態になります。「正解を見る」ボタンで正解と解説を確認します。",
         "「次の問題へ」で同じ単元の次の問題に進みます。「問題を終了する」で単元選択に戻ります。",
-        "間違えた問題は自動で「復習リスト」に追加されます。「間違えた問題を復習する」から再挑戦できます。"
+        "間違えた問題は自動で記録されます。「これまでに間違えた問題」から再挑戦できます。"
       ]
     },
     {
@@ -4628,7 +4626,7 @@ const MANUALS = {
         "選択肢をタップして答えを選び、正誤が即座に表示されます。",
         "5問すべて完了するとホームのボタンに「今日の5問 ✓」と表示されます。",
         "翌日になると自動でリセットされ、新しい5問が出題されます。",
-        "間違えた問題は復習リストに追加されます。"
+        "間違えた問題は自動で記録され、あとから復習できます。"
       ]
     },
     {
@@ -4637,7 +4635,7 @@ const MANUALS = {
       title: "クイズ正答率・苦手分析",
       desc: "科目別の正答率と苦手傾向を確認できます。",
       steps: [
-        "クイズトップ画面下部の「正答率・苦手分析を見る」をタップします。",
+        "クイズトップ画面下部の「正答率を詳しく見る」をタップします。",
         "5教科それぞれの正答率がバーグラフで表示されます。",
         "「直近〇問：〇%」で最近の傾向（上昇中↑ / 下降中↓）が確認できます。",
         "正答率が低い教科が苦手科目として強調表示されます。",
@@ -4650,11 +4648,11 @@ const MANUALS = {
       title: "間違えた問題の復習",
       desc: "過去に間違えた問題をまとめて復習できます。",
       steps: [
-        "クイズ画面の「間違えた問題を復習する（○問）」をタップします。",
+        "クイズ画面の「これまでに間違えた問題」をタップします。",
         "過去に間違えた問題が一覧で表示されます。問題をタップすると再挑戦できます。",
-        "正解すると復習リストから外れます。何度でも挑戦できます。",
+        "3回正解すると、ホームの復習問題から外れます。何度でも挑戦できます。",
         "スペーシング学習方式で出題されるため、記憶の定着に効果的です。",
-        "復習リストが空になると「復習する問題はありません」と表示されます。"
+        "間違えた問題がないときは「まだ間違えた問題はありません」と表示されます。"
       ]
     },
     {
@@ -4663,9 +4661,9 @@ const MANUALS = {
       title: "学習時間計測",
       desc: "勉強中の時間を自動で計測・記録します。",
       steps: [
-        "ホームの「学習時間計測」をタップします。",
+        "ホームの「学習時間」から「計測する」をタップします。",
         "勉強する教科をプルダウンから選択します（選択しなくてもタイマーは使えます）。",
-        "「計測開始」を押すとタイマーがスタートします。経過時間が表示されます。",
+        "「勉強開始」を押すとタイマーがスタートします。経過時間が表示されます。",
         "別の画面（クイズなど）に移動してもタイマーは止まりません。ホームに戻ると継続されています。",
         "「クイズを実施する」ボタンでタイマーを継続したままクイズ画面に移れます。教科を選択済みなら自動でクイズ単元選択に進みます。",
         "勉強が終わったら「勉強終了」を押します。記録が保存され、学習時間の一覧に追加されます。"
@@ -4677,7 +4675,7 @@ const MANUALS = {
       title: "学習時間記録（手動）",
       desc: "タイマー以外の学習も手動で記録できます。",
       steps: [
-        "ホームの「学習時間記録」をタップします。",
+        "ホームの「学習時間」から「あとから記録」をタップします。",
         "日付・教科・学習時間（分単位）を入力します。例：英語を60分勉強した場合は「60」と入力。",
         "「記録する」を押すと保存されます。",
         "画面下部の記録一覧で過去の学習記録が確認できます。",
@@ -4691,9 +4689,9 @@ const MANUALS = {
       title: "学習時間ランキング",
       desc: "同じ校舎・学年の生徒と学習時間を競い合えます。",
       steps: [
-        "ホームの「学習時間ランキング」をタップします。",
+        "ホームの「学習時間」から「ランキング」をタップします。",
         "今月の学習時間が多い順にランキングが表示されます。",
-        "「校舎内」タブでは同じ校舎・学年の生徒との比較、「全校舎」タブでは塾全体のランキングが見られます。",
+        "「校舎」で自分の校舎を選ぶと同じ校舎・学年の生徒との比較、「全校舎」を選ぶと塾全体のランキングが見られます。",
         "自分の順位と名前がハイライト表示されます。",
         "講師からのコメントがある場合はランキングの下に表示されます。",
         "毎月1日にリセットされます。"
@@ -4761,10 +4759,10 @@ const MANUALS = {
       title: "週間学習目標",
       desc: "週の学習時間目標を設定してモチベーションを維持します。",
       steps: [
-        "「学習時間計測」画面を開きます。",
-        "「週間目標」の入力欄に1週間の目標時間（分）を入力します。例：300＝5時間。",
-        "「目標を設定」で保存されます。",
-        "ホーム画面に今週の達成状況がバナーで表示されます（例：「今週の目標 120/300分」）。",
+        "ホームの「今週の学習目標」をタップします。",
+        "1週間の目標を「時間」と「分」で選びます。",
+        "「設定する」で保存されます。",
+        "ホーム画面に今週の達成状況がバナーで表示されます（例：今週の学習目標 30分 / 5時間）。",
         "目標を達成した週は達成バナーが表示されます。目標は毎週リセットされます。"
       ]
     }
@@ -4898,7 +4896,7 @@ const MANUALS = {
       steps: [
         "ホームの「アンケート」をタップします。未回答件数がバッジで表示されます。",
         "アンケートの一覧が表示されます。未回答のものをタップします。",
-        "選択肢を選んで「回答する」を押すと送信されます。",
+        "星の数を選んで「回答を送信」を押すと送信されます。",
         "回答済みのアンケートも一覧で確認できます。"
       ]
     },
@@ -4909,8 +4907,8 @@ const MANUALS = {
       desc: "塾への意見・改善要望を送れます。",
       steps: [
         "ホームの「ご意見・ご要望」をタップします。",
-        "カテゴリを選択します（授業内容・施設・その他など）。",
-        "意見の内容を入力します。匿名でも送信できます。",
+        "対象の校舎があれば選びます。",
+        "内容を入力します。",
         "「送信する」を押すと塾（講師）に届きます。",
         "講師から返信が届く場合があります。返信はこの画面で確認できます。"
       ]
@@ -4949,10 +4947,10 @@ const MANUALS = {
     {
       id: "t_attend_qr",
       icon: "qr_code",
-      title: "出席QR表示",
+      title: "出席QR",
       desc: "生徒の出席打刻用QRコードを表示します。",
       steps: [
-        "ホームの「出席QR表示」をタップします。",
+        "ホームの「出席QR」をタップします。",
         "担当校舎のQRコードが大きく表示されます。",
         "このQRコードを授業開始時にプロジェクターやモニターに表示します。印刷して教室に貼ることもできます。",
         "生徒がQRコードをスマートフォンでスキャンすると、GPS照合が行われ出席が自動記録されます。",
@@ -4963,10 +4961,10 @@ const MANUALS = {
     {
       id: "t_attend_manual",
       icon: "manage_accounts",
-      title: "生徒出席管理（手動）",
+      title: "出席管理（手動）",
       desc: "生徒の出席を手動で記録・修正・管理します。",
       steps: [
-        "ホームの「生徒出席管理」をタップします。",
+        "ホームの「出席管理」をタップします。",
         "校舎・学年のプルダウンで生徒を絞り込みます。",
         "生徒の名前をタップすると出席記録の詳細と入力画面が開きます。",
         "「出席」「欠席」「遅刻」「早退」のいずれかを選択して日時を入力し「登録」します。",
@@ -4977,10 +4975,10 @@ const MANUALS = {
     {
       id: "t_absence",
       icon: "event_busy",
-      title: "欠席連絡受信",
+      title: "欠席連絡",
       desc: "保護者から届いた欠席・遅刻連絡を管理します。",
       steps: [
-        "ホームの「欠席連絡受信」をタップします。",
+        "ホームの「欠席連絡」をタップします。",
         "保護者からの連絡が新しい順に一覧表示されます。校舎のプルダウンで絞り込めます。",
         "未読の連絡は赤い丸のアイコンで表示されます。",
         "連絡をタップすると既読処理されます。種別（欠席/遅刻/早退）・対象日・理由が確認できます。",
@@ -4990,14 +4988,14 @@ const MANUALS = {
     {
       id: "t_score_import",
       icon: "upload_file",
-      title: "成績インポート",
+      title: "成績取り込み",
       desc: "テスト成績をCSV/Excelで一括登録します。",
       steps: [
-        "ホームの「成績インポート」をタップします。",
+        "ホームの「成績取り込み」をタップします。",
         "「ファイルを選択」でCSVまたはExcelファイルを選択します。",
         "ファイルのフォーマット：1行目はヘッダー行、2行目以降は「生徒ID, テスト名, 英語点数, 数学点数, 理科点数, 社会点数, 国語点数」の順に入力します。",
         "読み込み後、プレビューが表示されます。生徒名・点数を確認します。",
-        "「登録する」を押すと全生徒の成績が一括保存されます。登録した成績は生徒・保護者が即座に確認できます。"
+        "「インポート実行」を押すと全生徒の成績が一括保存されます。登録した成績は生徒・保護者が即座に確認できます。"
       ]
     },
     {
@@ -5050,10 +5048,10 @@ const MANUALS = {
         "単元を選ぶか「＋新しい単元を追加」で新しい単元名を入力します（例：連立方程式）。",
         "問題文を入力します。",
         "選択肢（4択）をそれぞれ入力し、正解の番号を選択します。",
-        "「記述式」に切り替えると模範解答を入力するタイプの問題も作成できます。",
+        "「記述問題」に切り替えると模範解答を入力するタイプの問題も作成できます。",
         "ヒントを入力すると、生徒が答えを確認するときに表示されます（任意）。",
-        "「問題を保存」で登録完了。登録後は生徒がクイズで解けるようになります。",
-        "CSVで問題を一括インポートすることもできます（「CSVで一括追加」ボタン）。"
+        "「保存」で登録完了。登録後は生徒がクイズで解けるようになります。",
+        "CSVで問題を一括インポートすることもできます（「CSV一括インポート」ボタン）。"
       ]
     },
     {
@@ -5062,7 +5060,7 @@ const MANUALS = {
       title: "問題一覧",
       desc: "登録済みの問題を確認します。",
       steps: [
-        "問題編集画面の「問題一覧を見る」をタップします。",
+        "問題編集画面の「問題一覧」をタップします。",
         "科目・学年を選ぶと問題一覧が単元別に表示されます。",
         "各問題の問題文・選択肢・正解（緑色表示）・ヒントが確認できます。",
         "問題数が表示されるため、単元ごとの充実度が把握できます。"
@@ -5071,10 +5069,10 @@ const MANUALS = {
     {
       id: "t_quiz_stats",
       icon: "psychology",
-      title: "クイズ成績確認",
+      title: "生徒別の成績（クイズ）",
       desc: "生徒ごとのクイズ正答率と苦手科目を把握します。",
       steps: [
-        "ホームの「クイズ成績確認」をタップします。",
+        "ホームの「生徒別の成績」をタップします。",
         "校舎・学年で生徒を絞り込みます。",
         "「問題数 多▲」「問題数 少▼」「正解率 高▲」「正解率 低▼」のボタンで並び替えができます。指導が必要な生徒を見つけるには「正解率 低▼」が便利です。",
         "生徒の横に総合正答率と苦手科目が表示されます。",
@@ -5088,7 +5086,7 @@ const MANUALS = {
       title: "月次レポート自動集計",
       desc: "出席・学習時間・クイズ・テストを自動で集計してレポートを作成します。",
       steps: [
-        "月次レポート送信画面で生徒を選んだ後、「自動集計レポートを確認する」ボタンをタップします。",
+        "月次レポートの画面で生徒を選んだ後、「自動集計レポートを確認する」ボタンをタップします。",
         "【自動集計の内容】出席状況（通常/自習/オンライン別・欠席数）・学習時間（先月比）・5教科クイズ正答率・最新テスト得点が1画面に自動でまとまります。",
         "「今月のまとめ」には学習のポイントが文章で自動生成されます。手入力は不要です。",
         "コメント欄に保護者・生徒へのメッセージを入力します。自動集計データを参考にしながら短い一言を添えるだけで完成します。",
@@ -5097,25 +5095,12 @@ const MANUALS = {
       ]
     },
     {
-      id: "t_auto_report",
-      icon: "auto_awesome",
-      title: "月次レポート自動集計",
-      desc: "出席・学習時間・クイズ・テストを自動で集計するレポート画面です。",
-      steps: [
-        "月次レポート送信画面で生徒を選ぶか、「自動集計レポートを確認する」ボタンを押すと開きます。",
-        "「今月のまとめ」「出席状況」「学習時間（先月比）」「クイズ正答率」「テスト成績」が自動で集計されます。手入力は不要です。",
-        "正答率が最も低い教科は「重点強化科目」として強調表示されます。授業の参考にしてください。",
-        "【講師のみ】コメント欄に保護者・生徒へのメッセージを入力します。自動集計データを見ながら短い一言を添えるだけで完成します。",
-        "「保存」を押すと保護者・生徒のアカウントに即座に反映されます。「生徒一覧に戻る」で次の生徒へ進めます。"
-      ]
-    },
-    {
       id: "t_report",
       icon: "summarize",
-      title: "月次レポート送信",
+      title: "月次レポート",
       desc: "生徒ごとの月次レポートを作成して送信します。",
       steps: [
-        "ホームの「月次レポート送信」をタップします。レポート未作成の生徒がいる場合はホームに黄色いバナーが表示されます。",
+        "ホームの「月次レポート」をタップします。レポート未作成の生徒がいる場合は、ホームに「月次レポート未入力」と人数が表示されます。",
         "校舎・学年のプルダウンで絞り込み、対象の生徒を選択します。",
         "【自動集計機能】「自動集計レポートを確認する」ボタンをタップすると、出席状況（通常/自習/オンライン別）・学習時間（先月比）・5教科クイズ正答率・最新テスト得点が自動でまとめられます。手入力は不要です。",
         "自動集計の内容を確認し、コメント欄に保護者・生徒へのメッセージを入力します（例：「数学の正答率が上がってきました。この調子で頑張りましょう」）。",
@@ -5133,7 +5118,6 @@ const MANUALS = {
         "ホームの「面談管理」をタップします。",
         "保護者から届いたリクエストが一覧表示されます（未確定・確定済みで区別）。",
         "リクエストをタップして詳細を確認します。希望日時スロットを選んで「確定」を押すと保護者に通知されます。",
-        "「リマインド送信」で面談前日に保護者へ確認メッセージを送れます。",
         "1週間以内の面談はホーム画面のバナーに表示されます。",
         "確定した面談を変更・キャンセルする場合はリクエスト詳細画面から操作できます。"
       ]
@@ -5154,14 +5138,14 @@ const MANUALS = {
     {
       id: "t_notice",
       icon: "campaign",
-      title: "お知らせ管理",
+      title: "お知らせ",
       desc: "保護者・生徒向けにお知らせを配信・管理します。",
       steps: [
-        "ホームの「お知らせ管理」をタップします。",
+        "ホームの「お知らせ」をタップします。",
         "「新しいお知らせを作成」をタップして作成画面に進みます。",
         "種別を「緊急」または「通知」から選びます。緊急は赤いタグで目立つ表示になります。",
         "配信対象を「全校舎」または特定の校舎から選択します。",
-        "タイトルと本文を入力して「配信する」で送信されます。",
+        "タイトルと本文を入力して「送信」を押すと配信されます。",
         "配信済みのお知らせをタップすると「既読確認（○人）」で誰が読んだか確認できます。未読の保護者・生徒が一覧表示されます。",
         "お知らせの削除も詳細画面から行えます。"
       ]
@@ -5169,14 +5153,14 @@ const MANUALS = {
     {
       id: "t_survey",
       icon: "poll",
-      title: "アンケート管理",
+      title: "アンケート",
       desc: "保護者・生徒向けアンケートを作成・管理します。",
       steps: [
-        "ホームの「アンケート管理」をタップします。",
-        "「新しいアンケートを作成」でアンケート作成画面に進みます。",
-        "タイトルと選択肢（2〜5択）を入力します。",
-        "「作成して配信」を押すと保護者・生徒のアンケート画面に表示されます。",
-        "作成済みアンケートの一覧で「○人/○人が回答」という形で回答状況が確認できます。"
+        "ホームの「アンケート」をタップします。",
+        "「カスタムアンケートを作成」で作成画面に進みます。",
+        "タイトル・締切日・設問を入力します（星5つの評価か、自由記述を選べます）。",
+        "「送信する」を押すと保護者・生徒のアンケート画面に表示されます。",
+        "作成済みアンケートの一覧で「回答数」が確認できます。"
       ]
     },
     {
@@ -5188,7 +5172,7 @@ const MANUALS = {
         "ホームの「アカウント管理」をタップします。",
         "「アカウント作成」タブで新規生徒を追加します。生徒名・校舎・学年・ログインID・パスワードを設定します。",
         "保護者アカウントはお子様の生徒IDと紐づけて作成します。複数のお子様がいる場合はカンマ区切りでIDを入力します。",
-        "「生徒一覧」タブで全生徒の一覧が確認できます。校舎・学年でフィルタリングできます。",
+        "「アカウント一覧」タブで全生徒の一覧が確認できます。校舎・学年でフィルタリングできます。",
         "退塾する生徒は「退塾」ボタンで非表示にできます。データは保持されるため、復塾した場合は「復塾」で元に戻せます。",
         "パスワードのリセットもこの画面から行えます。"
       ]
@@ -5213,7 +5197,7 @@ const MANUALS = {
       title: "学習時間ランキング",
       desc: "生徒の学習時間ランキングと講師コメントを管理します。",
       steps: [
-        "ホームの「学習時間ランキング」をタップします。",
+        "ホームの「学習時間」から「ランキング」をタップします。",
         "今月の学習時間が多い順に全生徒のランキングが表示されます。",
         "「全校舎」タブで塾全体のランキングが確認できます。",
         "各生徒のコメント欄をタップして一言メッセージを入力・保存できます。保存したコメントは生徒のランキング画面に表示されます。",
@@ -5229,8 +5213,7 @@ const MANUALS = {
         "ホームの「ご意見一覧」をタップします。",
         "保護者・生徒から届いたご意見が一覧表示されます。未読は上部に表示されます。",
         "意見をタップすると詳細が表示されます。",
-        "「返信」欄にメッセージを入力して「返信する」を押すと、送信者に届きます。",
-        "匿名で送信されたご意見には返信できない場合があります。"
+        "「返信内容」にメッセージを入力して「送信」を押すと、送信者に届きます。"
       ]
     }
   ]
@@ -5260,11 +5243,14 @@ function helpIdFor(byRole) {
 
 // この画面でヘルプを設定したかどうか（設定していない画面にボタンを残さないため）
 let _helpSetThisRender = false
+let _screenHelpSetThisRender = false
 
 function setScreenHelp(manualId) {
-  _currentScreenId = manualId
+  const ids = helpIdsForRole(manualId)
+  _currentScreenId = ids
   _helpSetThisRender = true
-  updateHelpBtn(manualId)
+  _screenHelpSetThisRender = !!ids
+  updateHelpBtn(ids)
 }
 
 function toggleInlineHelp() {
@@ -5318,6 +5304,8 @@ function toggleInlineHelp() {
   }
 
   card.insertBefore(panel, card.firstChild)
+  // 下の方を見ているときに押しても、説明が見えるようにする
+  panel.scrollIntoView({ behavior: "smooth", block: "center" })
 }
 
 
@@ -7388,6 +7376,11 @@ function findScoreIndex(uid, testName, grade) {
   })
 }
 
+// グラフの横軸用の短いラベル（例：中2 2中）
+function scoreShortLabel(d) {
+  return (d.grade ? d.grade + " " : "") + String(d.testName || "").replace("学期中間","中").replace("学期期末","末").replace("前期中間","前中").replace("前期期末","前末").replace("後期中間","後中").replace("後期期末","後末").replace("学年末","学末").replace("テスト","")
+}
+
 // 表示用のラベル（例：中2 2学期中間テスト）
 function scoreLabel(r) {
   return (r.grade ? r.grade + " " : "") + r.testName
@@ -8053,8 +8046,7 @@ function openAutoReport(sid) {
   const isTeacher = role === "teacher"
 
   // ── 出席データ集計（タイプ別）──
-  // attendanceDB には日時・typeのみで通常/自習/オンラインの区別がないため
-  // classScheduleDB の設定値と照合して上限とし、実際の出席回数を表示する
+  // 種別ごとの記録（attend / study / online）をそのまま数え、その月の授業日数を上限として表示する
   const schedule = classScheduleDB[campus]?.[grade]?.[thisMonth] || {normal:8, study:5, online: grade.startsWith("中")?4:2}
   const prevSchedule = classScheduleDB[campus]?.[grade]?.[prevMonth] || schedule
 
@@ -8065,11 +8057,11 @@ function openAutoReport(sid) {
   const thisAttendAll = attendRecs.filter(r=>(r.date||"").startsWith(monthPrefix))
   const prevAttendAll = attendRecs.filter(r=>(r.date||"").startsWith(prevMonthPrefix))
 
-  // 通常/自習/オンラインを出席総数から按分して表示（区分記録がない場合）
+  // 以前は出席の合計から割り振っていたため、自習室とオンラインの日数が実際と違っていた
   // 実績が上限を超えないよう cap する
   const thisNormal  = Math.min(thisAttendAll.length, schedule.normal)
-  const thisStudy   = Math.min(Math.max(0, thisAttendAll.length - thisNormal), schedule.study)
-  const thisOnline  = Math.min(Math.max(0, thisAttendAll.length - thisNormal - thisStudy), schedule.online)
+  const thisStudy   = Math.min(countKindMonth(sid, thisMonth, "study"),  schedule.study)
+  const thisOnline  = Math.min(countKindMonth(sid, thisMonth, "online"), schedule.online)
   const prevNormal  = Math.min(prevAttendAll.length, prevSchedule.normal)
 
   // 欠席・遅刻・早退
@@ -9183,7 +9175,7 @@ function home(scrollTo) {
         +'<div style="opacity:0.85">'+x.req.selectedSlot+' '+escHtml(x.req.campus||"")+'</div></div>'
         +'<span style="font-size:11px;background:rgba(255,255,255,0.2);border-radius:5px;padding:2px 7px;font-weight:700">'+(x.req.status==="confirmed"?"確定":"未確定")+'</span></div>'
       ).join("")
-      items = '<div style="grid-column:1/-1;background:#047857;color:white;border-radius:14px;padding:14px 16px;margin-bottom:4px;cursor:pointer" onclick="openInterviewManager()">'
+      items += '<div style="grid-column:1/-1;background:#047857;color:white;border-radius:14px;padding:14px 16px;margin-bottom:4px;cursor:pointer" onclick="openInterviewManager()">'
         +'<div style="font-size:13px;font-weight:700;margin-bottom:8px">🗓 直近1週間の面談予約（'+_upcoming.length+'件）</div>'+_rows+'</div>'
     }
     items += grp("生徒を探す")
@@ -9425,7 +9417,7 @@ function updateStudentQuizList() {
       ? '<span style="font-weight:700;color:'+(pct>=80?"#16a34a":pct>=60?"#2563eb":"#dc2626")+'">'+pct+'%</span>'
       : '<span style="color:var(--text-sub)">未実施</span>'
     const weakLabel = weakSubj
-      ? ' <span style="font-size:11px;color:#92400e;background:#fef3c7;border-radius:4px;padding:1px 6px">苦手:'+weakSubj+'</span>'
+      ? ' <span style="font-size:11px;color:#92400e;background:#fef3c7;border-radius:4px;padding:1px 6px">苦手:'+escHtml(weakSubj.replace('__',' '))+'</span>'
       : ""
     const rankColor = rank===0?"#f59e0b":rank===1?"#94a3b8":rank===2?"#b45309":""
     const rankBadge = '<span style="font-size:12px;font-weight:700;min-width:24px;text-align:center;color:'+(rankColor||"var(--text-sub)")+';">'+(rank+1)+'</span>'
@@ -10212,6 +10204,7 @@ function quizStartUnit(subject, grade, unit) {
       <p style="font-size:15px;line-height:1.7;font-weight:600;margin-bottom:8px;color:var(--text)">${escHtml(q.q)}</p>
       ${body}
       <div class="hint-box" id="hintBox"></div>
+      <button class="btn btn-secondary" data-s="${subject}" data-g="${grade}" onclick="window._timerQuizMode ? quizSubject('') : quizSelectUnit(this.dataset.s,this.dataset.g)">${icon("arrow_back")} 戻る</button>
     </div></div>
   `)
 }
@@ -12003,7 +11996,7 @@ function drawScoreChart(canvasId, uid) {
   chartInstances[canvasId]=new Chart(ctx,{
     type:"line",
     data:{
-      labels: ordered.map(d=>(d.grade?d.grade+" ":"")+d.testName.replace("学期中間","中").replace("学期期末","末").replace("前期中間","前中").replace("前期期末","前末").replace("後期中間","後中").replace("学年末","学末")),
+      labels: ordered.map(scoreShortLabel),
       datasets: SCORE_SUBJECTS.map((k,i)=>({
         label:SCORE_LABELS[i], data:ordered.map(d=>d[k]??null),
         borderColor:colors[i], tension:0.3, fill:false, pointRadius:4, spanGaps:true
@@ -12622,7 +12615,7 @@ function openParentScore() {
   `)
 
   if (recs.length > 1) {
-    const labels   = recs.map(r => r.testName || "")
+    const labels   = recs.map(scoreShortLabel)
     const colors   = ["#3b82f6","#ef4444","#22c55e","#f59e0b","#a855f7"]
     const datasets = Object.keys(SUBJ).map((k,idx) => ({
       label: SUBJ[k], data: recs.map(r => r[k]??null),
@@ -12824,7 +12817,8 @@ function seedStudentSchools() {
   })
 }
 
-// デモ用：通常出席の記録をもとに、自習室とオンラインの記録を作る
+// デモ用：もとの見本は通常授業の回数が授業日数より多いので、月ごとに授業日数まで残し、
+// 余った日を自習室・オンラインの記録にする（同じ日時に2つの記録が並ばないように）
 function seedAttendKinds() {
   Object.keys(users).forEach(uid => {
     const u = users[uid]
@@ -12832,15 +12826,24 @@ function seedAttendKinds() {
     const list = attendanceDB[uid]
     if (!list || !list.length) return
     if (list.some(r => r.type === "study" || r.type === "online")) return
-    const added = []
-    list.filter(r => r.type === "attend").forEach((r, i) => {
-      const h = _uHash(uid, r.date)
-      // だいたい3割が自習室、1割がオンライン
-      if (h < 0.30) added.push({ date: r.date, type: "study" })
-      else if (h < 0.40) added.push({ date: r.date, type: "online" })
+    const byMonth = {}
+    list.forEach(r => { if (r.type === "attend") (byMonth[r.date.slice(0, 7)] = byMonth[r.date.slice(0, 7)] || []).push(r) })
+    const drop = new Set()
+    Object.keys(byMonth).forEach(m => {
+      const recs = byMonth[m].sort((a, b) => a.date.localeCompare(b.date))
+      const sch = classScheduleDB[u.campus]?.[u.grade]?.[m.replace("/", "-")] || { normal: 8, study: 5, online: 2 }
+      const n = recs.length, keep = new Set()
+      if (n <= sch.normal) recs.forEach((_, i) => keep.add(i))
+      else for (let i = 0; i < sch.normal; i++) keep.add(Math.floor(i * n / sch.normal))   // 月の中でかたよらないように残す
+      let st = 0, on = 0
+      recs.forEach((r, i) => {
+        if (keep.has(i)) return
+        if (_uHash(uid, r.date) < 0.75 ? st < sch.study : on >= sch.online && st < sch.study) { r.type = "study"; st++ }
+        else if (on < sch.online) { r.type = "online"; on++ }
+        else drop.add(r)
+      })
     })
-    added.forEach(a => list.push(a))
-    list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    attendanceDB[uid] = list.filter(r => !drop.has(r)).sort((a, b) => String(a.date).localeCompare(String(b.date)))
   })
 }
 
@@ -13013,6 +13016,7 @@ function refreshDemoDates() {
     return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate())
   }
   const slash = s => s.replace(/-/g, "/")
+  const isNewYear = n => { const md = addDays(n).slice(5); return md >= "12-29" || md <= "01-03" }   // 年末年始
   const daysToDow = (dow, from) => from + ((dow - (base.getDay() + from)) % 7 + 7) % 7   // from日後以降で最初のその曜日
 
   // 出席・学習：昨日までの分だけ残す（今日の分は、画面で実際に登録して試せるように空けておく）
@@ -13035,20 +13039,19 @@ function refreshDemoDates() {
   Object.values(classScheduleDB).forEach(byGrade => Object.keys(byGrade).forEach(g => {
     byGrade[g] = Object.fromEntries(Object.entries(byGrade[g]).map(([m, v]) => [moveMonth(m), v]))
   }))
-  const thisMonth = today.slice(0, 7)
   Object.keys(monthlyReportDB).forEach(sid => {
     const next = {}
     Object.entries(monthlyReportDB[sid]).forEach(([m, r]) => {
       const nm = moveMonth(m)
       r.month = nm
       r.generated = moveDate(r.generated)
-      r.absences = moveList(r.absences)
-      if (nm === thisMonth) {
-        // 今月はまだ途中なので、実際の記録より多い日数にしない
-        r.normalAttend = Math.min(r.normalAttend, countKindMonth(sid, nm, "attend"))
-        r.studyAttend  = Math.min(r.studyAttend,  countKindMonth(sid, nm, "study"))
-        r.onlineAttend = Math.min(r.onlineAttend, countKindMonth(sid, nm, "online"))
-      }
+      // 出席の数は、実際の記録と授業日数に合わせる（ほかの画面と数字が食い違わないように）
+      const sch = classScheduleDB[r.campus]?.[users[sid]?.grade]?.[nm]
+      if (sch) { r.normalMax = sch.normal; r.studyMax = sch.study; r.onlineMax = sch.online }
+      r.normalAttend = countKindMonth(sid, nm, "attend")
+      r.studyAttend  = countKindMonth(sid, nm, "study")
+      r.onlineAttend = countKindMonth(sid, nm, "online")
+      r.absences = absenceRecords(sid).filter(x => dateKey(x.date).startsWith(nm)).map(x => ({ date: x.date, type: x.type, note: "" }))
       next[nm] = r
     })
     monthlyReportDB[sid] = next
@@ -13066,20 +13069,42 @@ function refreshDemoDates() {
     w.reviewSchedule = w.reviewSchedule.map(moveDays)
   }))
 
+  // 成長アルバム：紹介用の生徒に、これまでのがんばりの見本を入れる（クイズの記録と合うものだけ）
+  ;["1001", "1002"].forEach((uid, k) => {
+    const st = quizStatsDB[uid] || {}
+    const subj = Object.keys(st).filter(x => !x.includes("__"))
+    const total = subj.reduce((n, x) => n + (st[x].total || 0), 0)
+    const got = [["quiz50", 48], ["streak3", 33], ["allsubj", 26], ["quiz200", 9], ["perfect5", 4]].filter(([id]) =>
+      id === "quiz50" ? total >= 50 : id === "quiz200" ? total >= 200 : id === "allsubj" ? subj.length >= 5 : true)
+    badgesDB[uid] = got.map(([id, ago]) => {
+      const def = BADGE_DEFS.find(d => d.id === id)
+      return { id, name: def.name, icon: def.icon, desc: def.desc, date: slash(addDays(-ago)) + " 19:30", message: "" }
+    })
+    specialStampsDB[uid] = [{ id: "sp-demo" + k, icon: "🌟", name: "特別スタンプ",
+      message: k ? "計算が速くなったね！" : "毎日続けていてえらい！", from: "田中講師", date: slash(addDays(-6)) + " 20:10" }]
+    const hist = got.map(([id, ago]) => ({ date: addDays(-ago), amount: BADGE_DEFS.find(d => d.id === id).pts, reason: BADGE_DEFS.find(d => d.id === id).name + "バッジ獲得" }))
+    hist.push({ date: addDays(-6), amount: 30, reason: "特別スタンプ獲得" })
+    hist.sort((a, b) => b.date.localeCompare(a.date))
+    pointsDB[uid] = { total: hist.reduce((n, h) => n + h.amount, 0), history: hist }
+    streakDB[uid] = { current: k ? 1 : 4, max: k ? 3 : 6, lastDate: addDays(-1) }
+  })
+
   // メッセージ・コメント・ご意見
   messagesDB.p1001["1001"][0].time = slash(addDays(-5)) + " 18:30"
   messagesDB.p1001["1002"][0].time = slash(addDays(-3)) + " 19:00"
   teacherCommentsDB["1001"][0].time = slash(addDays(-2)) + " 19:00"
   feedbackDB[0].time = slash(addDays(-7)) + " 21:30"
 
-  // 面談：1件は済んだもの（5日前）、もう1件は3日後。日曜は避ける
-  const notSunday = (n, step) => (base.getDay() + n + 70) % 7 === 0 ? n + step : n
+  // 面談：1件は済んだもの（5日前）、もう1件は3日後。日曜と年末年始は避ける
+  const notSunday = (n, step) => { while ((base.getDay() + n + 70) % 7 === 0 || isNewYear(n)) n += step; return n }
   const [iv2, iv1] = interviewDB.p1001
   iv1.selectedSlot = iv1.confirmedDate = addDays(notSunday(-5, -1)) + " 16:00"
   iv2.selectedSlot = iv2.confirmedDate = addDays(notSunday(3, 1)) + " 15:00"
   iv2.note = "今学期の目標と志望校について"
   // 面談の空き枠：1週間以上先の 金・土・火・水
-  const fri = daysToDow(5, 7), slotDays = [fri, fri + 1, fri + 4, fri + 5]
+  let fri = daysToDow(5, 7)
+  while ([0, 1, 4, 5].some(d => isNewYear(fri + d))) fri += 7
+  const slotDays = [fri, fri + 1, fri + 4, fri + 5]
   teacherSlotsDB.teacher.forEach((s, i) => { s.date = addDays(slotDays[Math.floor(i / 3)]) })
 
   // アンケート
@@ -13088,11 +13113,13 @@ function refreshDemoDates() {
   surveysDB[0].deadline = addDays(35)
 
   // お知らせ（季節に合わせた内容にする）
-  const tomo = new Date(base); tomo.setDate(tomo.getDate() + 1)
+  let post = 0
+  while (isNewYear(post + 1)) post--                       // 年末年始はもともと休みなので、その前の日にする
+  const tomo = new Date(base); tomo.setDate(tomo.getDate() + post + 1)
   const dow = ["日","月","火","水","木","金","土"][tomo.getDay()]
   noticesDB[0].title = "【重要】悪天候による休講のお知らせ"
   noticesDB[0].body  = "明日" + (tomo.getMonth() + 1) + "月" + tomo.getDate() + "日（" + dow + "）は悪天候のため、全校舎を休講といたします。\n振替日程は別途ご連絡いたします。\nご不便をおかけして申し訳ございません。"
-  noticesDB[0].date  = slash(today)
+  noticesDB[0].date  = slash(addDays(post))
   const kou = tm <= 3 ? "春期講習" : tm <= 8 ? "夏期講習" : "冬期講習"
   noticesDB[1].title = kou + "のご案内"
   noticesDB[1].body  = kou + "を実施いたします。\n日程などの詳細は各校舎の担当講師までお問い合わせください。"
