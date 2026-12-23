@@ -103,6 +103,11 @@ body { font-family: 'Noto Sans JP', sans-serif; background: var(--bg); color: va
 .demo-enter .material-icons-round { display: block; font-size: 26px; margin-bottom: 4px; }
 .demo-or { text-align: center; font-size: 11px; color: var(--text-sub); margin: 18px 0 12px; }
 
+.demo-ids { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; color: var(--text-sub); }
+.demo-ids th { font-size: 10px; font-weight: 700; text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--border); }
+.demo-ids td { padding: 4px 8px; border-bottom: 1px solid #f1f5f9; }
+.demo-ids td:nth-child(n+2) { color: var(--text); font-weight: 700; user-select: text; -webkit-user-select: text; }
+
 /* ── 見本データの表示 ── */
 .demo-note { background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; text-align: center; padding: 5px 12px; line-height: 1.5; }
 
@@ -8719,9 +8724,14 @@ function login() {
       <div class="form-group"><label class="form-label">ID</label><input id="uid" placeholder="IDを入力" autocomplete="username"></div>
       <div class="form-group"><label class="form-label">パスワード</label><div class="pw-wrap"><input id="pw" type="password" placeholder="パスワードを入力" autocomplete="current-password"><button type="button" class="pw-toggle" onclick="togglePw('pw',this)" tabindex="-1"><span class="material-icons-round">visibility_off</span></button></div></div>
       <button class="btn btn-primary" style="margin-top:18px" onclick="checkLogin()">${icon("login")} ログイン</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-sub);margin-top:12px;line-height:1.9">
-        teacher/admin | 1001～1005/1234<br>p1001/1234（保護者）
-      </p>
+      <table class="demo-ids">
+        <tr><th>見本</th><th>ID</th><th>パスワード</th></tr>
+        <tr><td>生徒（中3）</td><td>1001</td><td>1234</td></tr>
+        <tr><td>生徒（小6）</td><td>1002</td><td>1234</td></tr>
+        <tr><td>生徒（中2）</td><td>1003</td><td>1234</td></tr>
+        <tr><td>保護者</td><td>p1001</td><td>1234</td></tr>
+        <tr><td>講師</td><td>teacher</td><td>admin</td></tr>
+      </table>
     </div></div>
   `
   ;["uid","pw"].forEach(id => document.getElementById(id).addEventListener("keydown", e => { if(e.key==="Enter") checkLogin() }))
@@ -9510,24 +9520,25 @@ function openStudentQuizDetail(sid) {
    100m以内なら出席登録。
 ══════════════════════════════════════ */
 
-// 各校舎の座標（実際の住所に合わせて変更してください）
+// 各校舎の座標（公式サイトの校舎案内の住所をもとに設定。2026年12月）
+// 校舎が移転したら、ここの数字を直す
 const CAMPUS_COORDS = {
-  "豊橋南校":   { lat: 34.7590, lng: 137.3920 },
-  "豊橋本校":   { lat: 34.7693, lng: 137.3920 },
-  "鷹丘校":     { lat: 34.7750, lng: 137.4050 },
-  "豊橋東校":   { lat: 34.7650, lng: 137.4100 },
-  "三本木校":   { lat: 34.7550, lng: 137.3750 },
-  "中浜校":     { lat: 34.7480, lng: 137.3800 },
-  "八幡校":     { lat: 34.7820, lng: 137.3870 },
-  "二川校":     { lat: 34.7900, lng: 137.4500 },
-  "大林校":     { lat: 34.7700, lng: 137.3600 },
-  "竹村校":     { lat: 34.8100, lng: 137.3550 },
-  "豊田北校":   { lat: 35.0900, lng: 137.1560 },
-  "高橋校":     { lat: 35.0750, lng: 137.1620 },
-  "三好中央校": { lat: 35.0550, lng: 137.0800 },
-  "前山校":     { lat: 35.0400, lng: 137.0650 },
-  "岡崎校":     { lat: 34.9580, lng: 137.1740 },
-  "南安城校":   { lat: 34.9350, lng: 137.0800 },
+  "豊橋南校":   { lat: 34.67798, lng: 137.36583 },  // 豊橋市富士見台4-2-7
+  "豊橋本校":   { lat: 34.76686, lng: 137.36406 },  // 豊橋市新栄町字南小向69-1
+  "鷹丘校":     { lat: 34.77424, lng: 137.42623 },  // 豊橋市西小鷹野4-9-15
+  "豊橋東校":   { lat: 34.75181, lng: 137.42884 },  // 豊橋市中岩田5-7-7
+  "三本木校":   { lat: 34.72458, lng: 137.39701 },  // 豊橋市三本木町字新三本木77-1
+  "中浜校":     { lat: 34.74014, lng: 137.37452 },  // 豊橋市中浜町170
+  "八幡校":     { lat: 34.83109, lng: 137.35298 },  // 豊川市八幡町鐘鋳場263
+  "二川校":     { lat: 34.72687, lng: 137.43719 },  // 豊橋市大岩町北山401
+  "大林校":     { lat: 35.04606, lng: 137.14454 },  // 豊田市大林町13丁目8番14
+  "竹村校":     { lat: 35.03573, lng: 137.11271 },  // 豊田市中町中前7番4
+  "豊田北校":   { lat: 35.11889, lng: 137.13664 },  // 豊田市浄水町伊保原208-6
+  "高橋校":     { lat: 35.09196, lng: 137.18364 },  // 豊田市高上2丁目11番地16
+  "三好中央校": { lat: 35.09071, lng: 137.07509 },  // みよし市三好町中島15
+  "前山校":     { lat: 35.04785, lng: 137.16762 },  // 豊田市前山町4丁目19-2
+  "岡崎校":     { lat: 34.98216, lng: 137.17071 },  // 岡崎市鴨田本町6-1
+  "南安城校":   { lat: 34.95344, lng: 137.08230 },  // 安城市錦町8-5
 }
 
 // 固定トークン（壁に貼るQRに埋め込む値）
